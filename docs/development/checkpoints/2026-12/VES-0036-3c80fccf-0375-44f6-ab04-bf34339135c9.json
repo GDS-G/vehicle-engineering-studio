@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The list of build rules names for the last 20 versions of each rule who made it and by which way (history); null means not recorded and nothing is guessed. A vehicle build may take up to 3600 s when the request names no limit, before 1800 s, because the kernel's second try for a lost body takes longer.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "RuleEntry.history, a list of the new RuleStep (version, state, recorded_at, by, way), empty for public rules",
+    "The job type vehicle-build has timeout_s 3600; build-rules-check stays at 1800"
+  ],
+  "tests": [
+    {
+      "command": "pytest, seven affected files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, on top of the tenth run: 379 passed"
+    },
+    {
+      "command": "Window: type check and unit tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    },
+    {
+      "command": "The list of rules on a copy of the third rehearsal's store",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The rule confirmed by the trial script reads null, null"
+    },
+    {
+      "command": "Cancel of a real vehicle build with the new limit",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Cancelled after 0.11 s, no process left"
+    }
+  ],
+  "risks": [
+    "Not run on Windows or in full at this head",
+    "The way is a trace and no proof: a script on the same computer can write anything into the store",
+    "The window does not show the history yet"
+  ],
+  "next_action": "Independent review and CI. Then the contract files go to VES-0038. The fourth rehearsal waits for the commit that the lead names.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3c80fccf-0375-44f6-ab04-bf34339135c9",
+  "timestamp_utc": "2026-12-26T02:43:33.950914+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "d60dbb8375ecccdaac7e2e489543ea03c565ce33",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
