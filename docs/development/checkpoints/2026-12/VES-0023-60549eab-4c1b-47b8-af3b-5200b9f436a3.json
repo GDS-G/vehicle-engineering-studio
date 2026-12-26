@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 304, the tenth combined run (8d95430), passes with green CI. PR 305 (655d53d) passes and is merged. PR 306 (a6d78bb) passes once CI is green and closes R305-1, medium, which was found beside PR 305. B306-1, low, is open. The reviewer's own whole-car run on 8d95430 ended at 8 percent, because the machine restarted."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr304-review.md",
+    "docs/reviews/VES-0023-pr305-review.md",
+    "docs/reviews/VES-0023-pr306-review.md"
+  ],
+  "tests": [
+    {
+      "command": "All 34 merges of PR 304 done again: same trees, but for one conflict resolved inside PR 294",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Playwright build-rules.spec.ts and build.spec.ts at 655d53d: 23 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 8d95430: a rule against shared volume for the frame alone is not met when frame and body overlap",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest of checks, replaces and hollows at a6d78bb: 94 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at a6d78bb: random boxes and shares, and a whole hatchback, no difference",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "60549eab-4c1b-47b8-af3b-5200b9f436a3",
+  "timestamp_utc": "2026-12-26T02:20:43.497707+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ce703b884a0bf872a72c67adec7d93a4bbd64549",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

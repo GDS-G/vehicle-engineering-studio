@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 294 (503fa69), 298 (3065c44), 300 (adff138) and 301 (9e27fc3) pass and are merged. PR 299 (dfda82c) passes with three low findings open: T299-1, G299-1, G299-2. PR 302 (00c5113) passes once CI is green; it was only read. U294-4 and T300-1, both medium, were found, reproduced and closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr294-review.md",
+    "docs/reviews/VES-0023-pr298-review.md",
+    "docs/reviews/VES-0023-pr299-review.md",
+    "docs/reviews/VES-0023-pr300-review.md",
+    "docs/reviews/VES-0023-pr301-review.md",
+    "docs/reviews/VES-0023-pr302-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators tests/buildrules, main with 287, 290, 298 and the parent of the generators: 785 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad/test_cad_fit.py on the same merge: 183 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer build of a hatchback, a sedan and a van with 8235c5d and with dfda82c merged: grooves gone, widths as written within 1.5 mm",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 8823835: a stated arch hides a real hollow in roof, hood and nose",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at adff138: the same grooves are told with and without the stated arch",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 503fa69: app killed 42 times during a restore, no projects lost",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1f547e13-3e96-416f-9dba-dd8e1020ea09",
+  "timestamp_utc": "2026-12-26T01:34:15.060430+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "19fc5afed6628093195d990496cba857bdecf3c7",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
