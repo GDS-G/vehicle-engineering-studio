@@ -576,11 +576,13 @@ def test_an_edge_that_was_measured_in_part_meets_no_rule(monkeypatch):
     line |= {"gap_smallest": worst, "gap_largest": worst}
     line |= {"flush_lowest": worst | {"value": 0.0}, "flush_highest": worst | {"value": 0.0}}
     one = {"at_mm": (0, 0, 0), "length_mm": 2, "gap_mm": 3.0, "flush_mm": 0, "slope_degrees": 0}
-    place = {"name": "s", "parts": ["a", "b"]}
+    one |= {"up": (0, 0, 1), "out": (0, 1, 0), "middle_mm": (0, 1.5, -1)}
+    place = {"name": "s", "parts": ["a", "b"], "depth_mm": 1}
     checks = (
         (kernel.seam_width, {"gap_mm": 3, "tolerance_mm": 0.5}),
         (smooth_edge, {"dent_mm": 0.05, "kink_degrees": 0.5}),
         (kernel.flush_seam, {"step_mm": 0.5, "slope_degrees": 1}),
+        (kernel.seam_depth, {"clear_mm": 16, "may_fill": []}),
     )
     for share, expected in (
         (1.0, []),
@@ -591,7 +593,7 @@ def test_an_edge_that_was_measured_in_part_meets_no_rule(monkeypatch):
         outline = {"read_mm": 90 * share, "expected_mm": 90, "share": share}
         seen = {"line": line, "places": [one], "kinks": [], "dents": [], "outline": outline}
         for measured, check in checks:
-            parts = SimpleNamespace(wrong={}, seams={"s": seen})
+            parts = SimpleNamespace(wrong={}, seams={"s": seen}, roles={}, shapes={})
             made = measured(parts, ["a"], check, [place])
             found = [f for f in made if f["status"] != "met"]
             assert [f["status"] for f in found] == expected

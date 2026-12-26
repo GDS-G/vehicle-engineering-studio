@@ -60,7 +60,12 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 | S7 | `flush_seam` | Height and slope of the skin across the gap, against the skin of the part carried on to there | The same as S1 |
+| S8 | `seam_depth` | Depth of the first surface below the skin, seen straight into the gap | The same as S1, and all other parts |
 | S10 | `no_hollow` | Depth of the outer skin below straight lines on it, seen from five sides | Stated ridges, if any; their crest is no end of a line. Stated wheel arches |
+
+S8 looks down the middle of the gap and at a quarter of its width to each side, because a flange can cover half of it. Any part
+counts except a seal. A wall that leans across the gap is no surface behind it: what lies behind cannot be seen then, which is
+`not_checked`, and so is a planned part that is missing, because it could lie there.
 
 A line of S10 ends where the skin ends: at a window, a seam, a wheel arch. From the front and the rear, the round inner wall of
 an arch looks like a hollow, so the build states each arch (`arch`: centre, radius, side). Only skin within 3 mm of that wall that faces its middle and not upward is left out, so a fold beside the arch still shows.
@@ -200,6 +205,9 @@ A public rule that is replaced for everything in a build has no result; the othe
 counts again. An accepted deviation is a fault that a person lets pass and no value to build to.
 
 To publish one, the owner of the page adds it there with a public ID, and the local rule becomes `replaced`.
+
+Before a review is asked for, a new or changed check runs on whole invented cars (sedan, hatchback, van), and the pull
+request gives every result that differs from before. Small test parts do not show a false alarm that needs a real body.
 
 ## Left to VES_Job_Engine
 

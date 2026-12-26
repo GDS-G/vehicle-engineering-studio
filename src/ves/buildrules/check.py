@@ -30,6 +30,7 @@ PLACES = {
     "no_way_through": "pillar",
     "seam_width": "seam",
     "flush_seam": "seam",
+    "seam_depth": "seam",
     "joint_width": "joint",
     "smooth_edge": "seam",
     "bends_one_way": "edge",
