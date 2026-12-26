@@ -600,6 +600,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+  Each place also holds `up` and `out`, the ways square to the skin and over the gap, and `middle_mm`, halfway between the walls at `depth_mm`: from there one can look down into the seam.
   `outline` there says which share of the outline of the chosen faces that was. If the faces fall apart into pieces, only the longest
   outline is read; the others count as places with the fault `no_skin` and as unread round. If more than 1% of it closes no line, the measurement is
   refused with `face_selection`. Before, a scrap of 0.4 mm could stand for a door with a bump that tore its outline open, and show no fault.

@@ -697,7 +697,7 @@ class _Line:
 
     def _sides(self, index: int, share: float) -> dict:
         at, up, out = self.frame(index, share)
-        found = {"at": at}
+        found = {"at": at, "up": up, "out": out}
         wall = self.walls(at - up * self.depth, out, up)
         if isinstance(wall, str):
             return {**found, "fault": wall}
@@ -718,6 +718,7 @@ class _Line:
         ):
             return {**found, "fault": "in_round"}
         found["gap"] = apart * -out.dot(other)
+        found["middle"] = at - up * self.depth + out * (reach + apart / 2)
         # Past the edge of A, which a leaning wall moves on, by more than its round.
         past = depth if depth == self.depth else max(depth, LINE_LIP_MM)
         far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * past
@@ -739,8 +740,8 @@ class _Line:
         both = self.sides(index, share)
         if "fault" in both:
             return both
-        found, unread = ({key: both[key] for key in ("at", "gap")} for _ in range(2))
-        unread["fault"] = "no_skin"
+        found = {key: both[key] for key in ("at", "up", "out", "gap", "middle")}
+        unread = {**found, "fault": "no_skin"}
         (at, up, _), way, (there, far) = self.frame(index, share), both["way"], both["there"]
         # A face can end in a point at the line, too narrow for a strip. Its slope there counts.
         even = self.even_skin(at, up, way, far)
@@ -1167,7 +1168,8 @@ def _smoothness(line: _Line) -> dict:
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
         deepest = (first + int(depth.argmax())) % count
-        dents.append((float(depth.max()), length, turn, Vector(*places[deepest])))
+        tight = _tightest(-turns_in[inside], steps[inside])
+        dents.append((float(depth.max()), length, turn, Vector(*places[deepest]), tight))
         no_wall.append(not walled[inside].all())
     profiles = [line.profile(*look) for look in looks]
     # In a tight corner of a leaning wall the radius read there is wrong. If the usual round of the
@@ -1289,6 +1291,13 @@ def _stretches(turns, steps) -> list[tuple[int, int]]:
     return runs
 
 
+def _tightest(turns: np.ndarray, steps: np.ndarray) -> float:
+    """The most a stretch turns within 300 mm of its length, in degrees."""
+    way, before = np.cumsum(steps), np.concatenate([[0], np.cumsum(turns)])
+    ends = np.searchsorted(way, way + DENT_LENGTH_MM, side="right")
+    return math.degrees(max(before[ends] - before[:-1]))
+
+
 def _to_outward(turns, steps, start: int, size: int) -> tuple[int, int] | None:
     """The places beside a stretch where the line turns outwards again, if no more than 300 mm lie
     between them. Straight pieces up to there belong to the dent."""
@@ -1316,10 +1325,14 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
     - `places` in order along the outline: `at_mm`, `length_mm` of the piece around it, `gap_mm`,
       `flush_mm`, `slope_degrees`, and `fault` if one of them could not be measured. The slope is
       by how much A's skin rises more steeply, away from B, than B's skin carried on to there.
+      `up` is the normal of B's skin there, `out` points from B over the gap, square to the line
+      and to `up`. `middle_mm` lies halfway between the walls, `depth_mm` below `at_mm`; it is
+      None without a gap. With a round of the edge the walls stand further out than `at_mm`.
     - `kinks` between the edges, whatever the limit: `value` in degrees, `at_mm` and `kind`, which
       is `kink` or `corner`.
     - `dents`, all stretches that bend the wrong way: `value` as depth, `at_mm`, `length_mm`,
-      `turn_degrees`, and `kind`: `dent`, `inward_bend`, or `long_curve` from 300 mm on. With
+      `turn_degrees`, `turn_within_300_degrees`, the most of it within 300 mm of the line, and
+      `kind`: `dent`, `inward_bend` from 10 degrees on, or `long_curve` from 300 mm on. With
       `no_wall`, B's wall was missing at a place and the bend is seen from above the skin.
     - `rounds`, every stretch where the round of the edge is uneven: `value` in mm and `at_mm`.
     - `unread_rounds`, every stretch where nothing is known about the round: `at_mm`, `length_mm`,
@@ -1484,6 +1497,9 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "gap_mm": one.get("gap"),
                 "flush_mm": one.get("flush"),
                 "slope_degrees": one.get("slope"),
+                "up": tuple(one["up"]),
+                "out": tuple(one["out"]),
+                "middle_mm": tuple(one["middle"]) if "middle" in one else None,
                 "fault": one.get("fault"),
             }
             for one, (index, _, half) in zip(found, places, strict=True)
@@ -1494,6 +1510,9 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "gap_mm": None,
                 "flush_mm": None,
                 "slope_degrees": None,
+                "up": None,
+                "out": None,
+                "middle_mm": None,
                 "fault": "no_skin",
             }
             for one in missing
@@ -1509,11 +1528,12 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "at_mm": tuple(at),
                 "length_mm": length,
                 "turn_degrees": turn,
+                "turn_within_300_degrees": tight,
                 "kind": kind,
                 "no_wall": no_wall,
             }
             for kind, group in (("dent", dents), ("inward_bend", bends), ("long_curve", curves))
-            for depth, length, turn, at, no_wall in group
+            for depth, length, turn, at, tight, no_wall in group
         ],
         "rounds": [
             {"value": value, "at_mm": tuple(at), "kind": "uneven_round"}
