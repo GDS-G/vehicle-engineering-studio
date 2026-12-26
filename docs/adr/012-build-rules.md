@@ -72,7 +72,9 @@ across a gap in the skin, such as the opening for the windshield: without its gl
 bend. Up to 400 mm from such a gap, a bend beside it may lie 30 mm further along than in the outline, because it curves with the glass. On three
 invented cars 30 mm was enough, and at 100 mm a real hollow was no longer `not_met`. The finding keeps its depth, and what sinks deeper than the
 outline, or across it, stays `not_met`. A dent of 6 mm at the foot of a window is found, on the hood and in the bend. With the glass
-there as a part, no gap is left and nothing is allowed for the curve of the bend yet. What lies more than 150 mm deep, or
+there as a part, no gap is left and nothing is allowed for the curve of the bend yet. The straight way over a gap
+in a skin that bulges can give the outline a shallow hollow of its own, up to about 11 mm. A dent near the limit there can then be `not_checked`
+instead of `not_met`, still with its depth (2 of 38 tried). What lies more than 150 mm deep, or
 where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in
 smooth skin is `not_met`. If a drawing shows it, it is accepted with the drawing as the reason. A part that others hide, or that could not be read, is `not_checked` too.
 
@@ -115,6 +117,8 @@ on slanted lines all round. A wrong value counts if three places beside each oth
 and the result says how many there were and how large an area can be missed. A single thin place is looked at again within 10 mm, because
 a narrow strip has room for one place only. Where the line does not run square through both faces (more than 15 degrees off), it cuts off
 the corner of a slanted rim if the metal goes on to one side only: that is no thin sheet. At a nick or a fold it goes on to two, and the place counts. Such places are left out and counted, and more than one percent of them is `not_checked`.
+Where the rule is not met, the reason names the part, the worst value and its place, because an overview shows only the reason. For a body that is
+too thick it adds that the vehicle generator cannot make thin sheet of it yet, so nobody takes a limit of the program for a fault of the design.
 
 B2 and B9 look only at joints that the build states, and only between parts of the roles that the rule names. Touching and a gap of a set
 width are two findings, so a mean of both cannot pass.
