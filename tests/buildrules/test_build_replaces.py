@@ -461,13 +461,22 @@ def test_the_report_names_the_places_that_nobody_measured(tmp_path, monkeypatch)
     assert looked(whole, book)[0]["L1"] == Places()  # Neither seam is that of a front door.
 
     monkeypatch.setattr(
-        "ves.buildrules.check.run_worker",
-        lambda _m, _n, asked, *_: {
-            "findings": {
-                a["rule_id"]: [{"status": "not_checked", "reason": "The check failed: KeyError"}]
-                for a in asked["asked"]
+        "ves.buildrules.check.run_shares",
+        lambda _m, _n, cut, *_: [
+            {
+                "answers": [
+                    {
+                        "piece": piece["piece"],
+                        "findings": [
+                            {"status": "not_checked", "reason": "The check failed: KeyError"}
+                        ],
+                        "tally": None,
+                    }
+                    for piece in share["asked"]
+                ]
             }
-        },
+            for share in cut
+        ],
     )
     found, still = looked(whole)
     assert found["all"].not_measured == ["lid", "wrong"]

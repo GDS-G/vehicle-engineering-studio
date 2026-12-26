@@ -126,11 +126,12 @@ def test_the_log_of_a_check_can_be_kept(tmp_path, monkeypatch):
     checks.check_build(subject, tmp_path, log=tmp_path / "kept.log")
     assert "a / b: 50 mm3, " in (tmp_path / "kept.log").read_text("utf-8")
 
-    def failing(module, name, request, folder, timeout_s):
-        (folder / f"{name}.log").write_text("what happened", "utf-8")
+    def failing(module, name, shares, folder, timeout_s, memory_bytes):
+        (folder / f"{name}-1").mkdir()
+        (folder / f"{name}-1" / f"{name}.log").write_text("what happened", "utf-8")
         raise CadError("worker_crashed", "invented")
 
-    monkeypatch.setattr(checks, "run_worker", failing)
+    monkeypatch.setattr(checks, "run_shares", failing)
     with pytest.raises(CadError):
         checks.check_build(subject, tmp_path, log=tmp_path / "failed.log")
     assert (tmp_path / "failed.log").read_text("utf-8") == "what happened"

@@ -32,6 +32,11 @@ def test_every_place_of_a_car_with_doors_hood_and_trunk_lid(car_with_trunk_open)
     assert set(missing) == {"slope-to-firewall", "windshield-ledge"}  # Not built yet.
     kinds = [p["kind"] for p in found.values()]
     assert {k: kinds.count(k) for k in kinds} == {"seam": 6, "opening": 1, "edge": 1, "pillar": 2}
+    # The kernel's own box of a curved skin reaches further than the part. On a sedan it was 16 mm.
+    for place in found.values():
+        if place["kind"] == "seam":
+            assert max(place["skin"]["minimum_mm"]) <= -3100
+            assert min(place["skin"]["maximum_mm"]) >= 3100
     trunk = next(c for c in made.body.cuts if c.name == "opening-trunk-bay")
     opening = found["trunk-opening"]
     assert opening["free_down_to_mm"] == trunk.low
@@ -103,6 +108,31 @@ def test_opening_in_the_pillar_leaves_it_out(car_with_doors):
 def test_window_and_trunk_in_one_line_give_no_trunk_place(open_car):
     _, missing = looked(planned(open_car))
     assert "is assumed" in missing["trunk-opening"]
+
+
+def test_long_shallow_curve_to_the_inside_is_no_bend():
+    """The rear edge of a hood below a curved windshield. The check reads it as a curve."""
+
+    def lid(deep: float, wide: float = 1400.0) -> list[tuple[float, float]]:
+        # A rectangle whose upper edge sags to the inside by `deep` in the middle, as an arc.
+        radius = (wide**2 / 4 + deep**2) / (2 * deep)
+        half = math.asin(wide / 2 / radius)
+        arc = [
+            (radius * math.sin(a), 600.0 + radius * (1 - math.cos(a)) - deep)
+            for a in (half - i * half / 20 for i in range(41))
+        ]
+        return [(-wide / 2, 0.0), (wide / 2, 0.0), *arc]
+
+    shallow, tight = lid(70.0), lid(70.0, 300.0)
+    assert sum(t for t in places._turns(shallow) if t < 0) < -20  # In all more than a corner,
+    assert places._bends(shallow) == 0  # but nowhere within 300 mm.
+    assert places._bends(tight) == 1
+    # The length of the stretch does not decide: a long curve with one short bend in it has a bend.
+    top = shallow[2:]
+    middle = len(top) // 2
+    lean = math.tan(math.radians(6.0))
+    kinked = [*shallow[:2], *((x, z - 70.0 + abs(x) * lean) for x, z in top)]
+    assert places._turns(kinked)[2 + middle] < -10 and places._bends(kinked) == 1
 
 
 def test_wheel_arch_adds_two_corners_and_an_inward_bend():
