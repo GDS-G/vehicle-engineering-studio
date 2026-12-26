@@ -22,6 +22,8 @@ function inOrder(projects: ProjectSummary[]): ProjectSummary[] {
 export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [listError, setListError] = useState('');
+  /** Folders with projects from before a restore. Named only while the list is empty, because then somebody may miss them. */
+  const [kept, setKept] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(PAGE);
   const [name, setName] = useState('');
@@ -38,7 +40,9 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
     const current = () => live.current && request === asked.current;
     try {
       const all = inOrder(await api.projects());
+      const folders = all.length ? [] : await api.keptProjects();
       if (!current()) return;
+      setKept(folders);
       setProjects(all);
       setListError('');
     } catch (e) {
@@ -131,6 +135,21 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
       )}
       {!projects && !listError && <p className="muted">Loading projects</p>}
       {projects?.length === 0 && <p className="muted">No projects yet. Create one above.</p>}
+      {projects?.length === 0 && kept.length > 0 && (
+        <section aria-label="Projects from before a restore">
+          <p>
+            A restore has kept earlier projects on this disk. To see them again, close the window, give the present folder of
+            the projects another name, and give the kept one its name.
+          </p>
+          <ul>
+            {kept.map((folder) => (
+              <li className="path" key={folder}>
+                {folder}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {projects !== null && projects.length > 0 && found.length === 0 && (
         <p className="muted">No project matches “{query.trim()}”.</p>
       )}

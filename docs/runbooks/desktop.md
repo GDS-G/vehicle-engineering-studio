@@ -120,8 +120,43 @@ drawings and built files. It is the `ves backup` of [backup.md](backup.md): it r
 missing, it saves nothing, lists what, and offers to save everything else. You can go on working meanwhile. The window
 says in every view how it ended. If a file with the name exists, choose another name, even if Windows offers to
 replace it. If you close the window meanwhile, the backup still gets finished, but nothing tells you whether it went
-well. Bringing a backup back still needs the command `ves restore`. The browser studio has no such button. On Linux,
-where only developers run the window, the file goes to Downloads without a question.
+well. The browser studio has no such button. On Linux, where only developers run the window, the file goes to
+Downloads without a question.
+
+**Restore a backup** reads and checks a whole backup first. Then the window says how many projects are in it and how
+many the studio has now, and nothing changes until you press **Restore**. The backup takes the place of all projects,
+settings and build rules. The two are never joined. The projects from before stay on this disk in a folder such as
+`projects before 2026-12-25 15.30`, and the window shows its full path. VES never deletes that folder. To see those
+projects again, close the window and exchange the names of the two folders.
+
+- Jobs must have ended first. Cancel a waiting or running job in the Jobs tab of its project.
+- It also works if the present projects are damaged, or the service cannot open them. The window then says that nobody
+  can tell whether a job still runs. The damaged folder is kept as it is.
+- Stop other programs that use the projects, such as an AI connection or `ves` commands. Windows refuses the change
+  while one has a file open.
+- If anything fails, or the window or the computer stops halfway, the projects from before are in place again, at the
+  latest at the next start. The window counts them before it says that they are as before.
+- While one window restores, a second one that starts then waits for its turn and says so.
+- If the list of projects is empty and a restore has kept earlier projects, the start page names their folders.
+- On Linux the button takes the newest `.zip` in Downloads.
+
+What is on the disk at each point of a restore, and what the next start or the next press of **Restore** does. The work
+folder is `projects.restoring`. Its note `before` names the folder that keeps the projects from before.
+
+| Point | On the disk | At the next start | If **Restore** is pressed again |
+|---|---|---|---|
+| The backup is read and checked | nothing new | opens the projects | reads the file anew |
+| It is being unpacked | work folder without a note | opens the projects, removes the work folder | empties the work folder and begins anew |
+| The note is written | note, and nothing has moved | the same, once the projects were read | the same |
+| The present projects got their new name | note, `projects before ...`, no `projects` | gives them their name back first | gives them their name back, says so, and stops |
+| The restored ones are in place, but were not counted | note, `projects before ...`, `projects` | moves the restored ones into the work folder, then the same | the same |
+| Another program holds a folder that must get its name back | as in the two rows above | starts no service, makes no empty store, and names the folder | says the same and changes nothing |
+| They are back, but cannot be read | note, `projects` | tries to read them again, and keeps the note | restores, if the person agrees. The new note replaces the old one in one step |
+| The folder that the note names is gone, and so is `projects` | note | starts no service and says what to do | the same |
+| The restored projects were counted | no note, `projects before ...`, `projects` | opens the restored projects, removes the work folder | a new restore |
+
+The note goes only after the projects in place were read. The tests in `restore.rs` stop a restore before each of its
+changes, and the way back before each of its own. The window test does the main ones with the real service.
 
 **What an AI looked at, and what was deleted** in the same place lists the last 100 entries, newest first: who, what, which
 project, when and how large. The list never holds a picture.

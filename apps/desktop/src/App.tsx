@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProjectBrowser } from './ProjectBrowser';
-import { BackupNews } from './Settings';
+import { BackupNews, Restore } from './Settings';
 import { Studio } from './Studio';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -48,6 +48,7 @@ export function App() {
         <ProjectBrowser onOpen={open} />
       )}
       <BackupNews />
+      <Restore />
     </>
   );
 }
