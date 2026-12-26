@@ -377,8 +377,8 @@ not check it. Only you can **Close** a note, with a reason if you like. Closed n
 
 The build also names the rules that shaped it. Most rules cannot shape a build: they say how the finished car must be, and the
 check below looks at them. They stand in a closed list, and so do rules that had no effect for another reason. A rule that you
-added yourself and that had no effect is named openly, with the reason. If the build does not say this, or if something cannot
-be read, the window says so.
+added yourself and that had no effect is named openly, with the reason. A rule in plain words, without numbers, is measured by
+nothing: a person has to look. If the build does not say this, or if something cannot be read, the window says so.
 
 ### Check the build rules
 

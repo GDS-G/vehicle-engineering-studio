@@ -143,6 +143,8 @@ export function RulesReport({ state, built, build, jobs, reload, shapes, compare
   );
 }
 
+/** The service gives such a number to each rule that was added on this computer. */
+const OWN = /^L/;
 /** The generator says this of a rule that it does not read. Any other reason is shown as it is. */
 const LATER = /only a check of the finished vehicle can tell/i;
 
@@ -153,26 +155,34 @@ const LATER = /only a check of the finished vehicle can tell/i;
 function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rules: RulesUsed }) {
   /** The rules as they are now. null: not read yet, or not readable. Then only their numbers are known. */
   const [book, setBook] = useState<RuleEntry[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.buildRules().then(({ rules }) => live && setBook(rules), () => {});
-    return () => {
-      live = false;
-    };
-  }, []);
+  const [error, setError] = useState('');
+  const load = useCallback(
+    () => api.buildRules().then(({ rules }) => (setBook(rules), setError('')), (e: unknown) => setError(message(e))),
+    [],
+  );
+  useEffect(() => void load(), [load]);
   const find = (id: string) => book?.find((each) => each.rule.rule_id === id);
   /** The text of another version could say something else, so it is not shown for this one. */
   const name = ({ rule: id, version }: Named) => {
     if (!book) return `Rule ${id}`;
     const now = find(id)?.rule;
     if (!now) return `Rule ${id}, which is no longer in the list`;
-    return version !== null && now.version !== version ? `Rule ${id}, version ${version}, which has changed since` : nameOf(now);
+    if (version !== null && now.version !== version) return `Rule ${id}, version ${version}, which has changed since`;
+    return OWN.test(id) ? `${now.text.replace(/\.$/, '')} (${id})` : nameOf(now); // What a person wrote is never cut.
   };
   const others = notFollowed ?? [];
-  const later = others.filter(({ reason }) => reason !== null && LATER.test(reason));
-  /** Somebody added these here, so they want to know when one had no effect. */
-  const own = others.filter((each) => !later.includes(each) && find(each.rule)?.local);
-  const rest = others.filter((each) => !later.includes(each) && !own.includes(each));
+  /** Somebody added these here, so they want to know when one had no effect, whatever the reason. */
+  const own = others.filter(({ rule }) => OWN.test(rule));
+  const isLater = ({ reason }: { reason: string | null }) => reason !== null && LATER.test(reason);
+  const later = others.filter((each) => !own.includes(each) && isLater(each));
+  const rest = others.filter((each) => !own.includes(each) && !isLater(each));
+  /** A rule in plain words has no measurement, so the check cannot tell either. */
+  const reasonFor = (each: (typeof others)[number]) => {
+    const now = find(each.rule)?.rule;
+    if (!isLater(each)) return asSentence(each.reason ?? 'The build gives no reason');
+    if (!now || (each.version !== null && now.version !== each.version)) return 'The build does not read this rule.';
+    return now.check ? 'The build does not read this rule. Only a check can look at it.' : 'Nothing measures this rule. A person has to look.';
+  };
   const list = (label: string, some: Named[]) => (
     <ul aria-label={label}>
       {some.map((each) => (
@@ -182,6 +192,14 @@ function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rule
   );
   return (
     <>
+      {error && (
+        <p className="warn">
+          The list of rules could not be read, so only their numbers are shown. {error}{' '}
+          <button className="link" onClick={() => void load()}>
+            Read the rules again
+          </button>
+        </p>
+      )}
       {!used ? (
         <p className="hint">This build does not say which build rules shaped it.</p>
       ) : used.length ? (
@@ -190,7 +208,7 @@ function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rule
           {list('Rules that shaped this build', used)}
         </>
       ) : (
-        <p>{notShown ? 'No rule that can be named here shaped this build.' : 'No rule had to shape this build.'}</p>
+        <p>{notShown ? 'No rule that can be named here shaped this build.' : 'No rule shaped this build.'}</p>
       )}
       {own.length > 0 && (
         <>
@@ -198,7 +216,7 @@ function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rule
           <ul aria-label="Your rules that did not shape this build">
             {own.map((each) => (
               <li key={each.rule}>
-                {name(each)}: {asSentence(each.reason ?? 'The build gives no reason')}
+                {name(each)}: {reasonFor(each)}
               </li>
             ))}
           </ul>
