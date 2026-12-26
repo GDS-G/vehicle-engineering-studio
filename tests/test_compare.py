@@ -81,13 +81,13 @@ class Car:
             how["files"] = {"report.json": full if isinstance(full, bytes) else as_json(full)}
         return self.enter("vehicle-build", report, **how)
 
-    def rules(self, build, *results, second=0):
+    def rules(self, build, *results, second=0, by="one"):
         report = RuleReport(
             vehicle="car", parts=[], rules_sha256="sha256:" + "0" * 64, results=list(results)
         )
         files = {rule_job.REPORT: report.model_dump_json().encode()}
         params = {"build_job_id": str(build)}
-        return self.enter(rule_job.JOB_TYPE, {}, params, files, second=second)
+        return self.enter(rule_job.JOB_TYPE, {"checked_by": by}, params, files, second=second)
 
 
 @pytest.fixture
@@ -362,7 +362,14 @@ LOWER = bad(0.86, limit=0.9) | {"worse": "lower", "parts": ["door"]}
         ([LOWER, DRAWING], [LOWER, DRAWING], "same", None),
         # What nobody could see before either stands against nothing.
         ([bad(2.0), unseen(parts=["a"])], [bad(1.5), unseen(parts=["a"])], "better", None),
-        ([bad(2.0), unseen("7 more")], [bad(1.5), unseen("9 more")], "better", None),
+        ([bad(2.0), unseen("9 more")], [bad(1.5), unseen("7 more")], "better", None),
+        # A larger share than before stands against it.
+        (
+            [bad(2.0), unseen("At 7 of 90 places", parts=["body"])],
+            [bad(1.5), unseen("At 80 of 90 places", parts=["body"])],
+            "not_comparable",
+            "body",
+        ),
     ],
 )
 def test_a_place_that_was_not_looked_at_again_is_no_progress(car, before, after, trend, why):
@@ -371,3 +378,14 @@ def test_a_place_that_was_not_looked_at_again_is_no_progress(car, before, after,
     car.rules(second, rule("S4", *after), second=1)
     (found,) = compare.builds(car.jobs, first, second).rules_still_not_met
     assert (found.trend, found.why) == (trend, why and f"Not looked at this time: {why}")
+
+
+@pytest.mark.parametrize("by", [("one", "two"), (None, None), ("one", None)])
+def test_a_check_by_another_version_is_no_change_of_the_car(car, by):
+    first, second = car.build("fail", []), car.build("fail", [])
+    car.rules(first, rule("S4", bad(2.0)), by=by[0])
+    car.rules(second, rule("S4", bad(1.5)), rule("S9", bad(2.0)), second=1, by=by[1])
+    found = compare.builds(car.jobs, first, second)
+    assert found.checked_alike is False and "Check both again" in found.note
+    assert [r.trend for r in found.rules_still_not_met] == ["not_comparable"]
+    assert compare.builds(car.jobs, first, first).checked_alike is (by[0] is not None)

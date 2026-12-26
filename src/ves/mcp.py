@@ -371,7 +371,9 @@ def create_server(root: Path | None = None) -> FastMCP:
         differs, and those that are open as before. A null before or after means there was none, so
         a check with a null after was not made again. That is no improvement. rules_still_not_met
         has every rule that neither build meets, with worse, better, mixed or same, or
-        not_comparable and why.
+        not_comparable and why. If checked_alike is false, the two rule checks were made by
+        different versions of the program, so what differs in rules can come from that and not from
+        the car. Then check both builds again.
         """
         return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
 
@@ -541,9 +543,13 @@ def create_server(root: Path | None = None) -> FastMCP:
         was found: not_checked means that nobody looked, and open_places names the seams and other
         places that could not be measured, with the reason. missing are planned parts that were
         not built. places gives numbers; whole=true gives the names of the places. reasons has the
-        worst places of each rule, at most five; get_rule_findings has them all, with where.
+        worst places of each rule, at most five; get_rule_findings has them all, with where. counts
+        has only confirmed rules, and in proposed the number of the others. checked_by is the
+        program that checked, or null if that was not recorded. Another one can find something else
+        in the same build.
         """
         report = rule_job.overview(jobs, UUID(job_id), measured=True).model_dump(mode="json")
+        report["checked_by"] = (jobs.get(UUID(job_id)).report or {}).get("checked_by")
         for entry in [] if whole else (report, *report["rules"]):
             if entry["places"] is not None:
                 entry["places"] = {state: len(names) for state, names in entry["places"].items()}

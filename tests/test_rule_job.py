@@ -109,7 +109,9 @@ def test_a_check_reports_and_never_fails_the_build(store, boxes):  # noqa: F811
     found = rule_job.overview(built.jobs, job.job_id)
     assert (str(found.build_job_id), found.build_revision) == (built.build, 1)
     assert found.counts == job.report["counts"] and found.counts["not_met"] >= 1
-    assert sum(found.counts[s] for s in ("met", "not_met", "not_checked")) == len(found.rules)
+    assert sum(found.counts[s] for s in ("met", "not_met", "not_checked", "proposed")) == len(
+        found.rules
+    )
     listed = {r.rule_id: r for r in found.rules}
     assert (listed[SHARED].status, listed[SHARED].not_met) == ("not_met", 1)
     assert listed["S6"].status == "met"
@@ -289,7 +291,8 @@ def test_the_report_over_every_route(store, boxes, folder):  # noqa: F811
             return report.structuredContent, found.structuredContent
 
     told = rule_job.overview(built.jobs, job.job_id, measured=True).model_dump(mode="json")
-    assert asyncio.run(client()) == (told, single)
+    # Only an AI client reads which program checked, because the contract has no place for it yet.
+    assert asyncio.run(client()) == (told | {"checked_by": job.report["checked_by"]}, single)
 
 
 def test_a_damaged_report_is_refused(store, boxes):  # noqa: F811
@@ -372,3 +375,35 @@ def test_the_reasons_name_the_worst_places_with_their_values(store, boxes):  # n
         update={"findings": [finding(5, reason="Uneven"), finding(2), unseen]}
     )
     assert rule_job.summary(plain).reasons == ["Uneven", "No seam"]
+
+
+def test_proposed_rules_are_counted_on_their_own(store, boxes):  # noqa: F811
+    built = Built(store, boxes)
+    before = rule_job.overview(built.jobs, built.run().job_id).counts
+    assert before["proposed"] == 0
+    limits = {"check": {"kind": "seam_width", "gap_mm": 40, "tolerance_mm": 1}}
+    propose(store, "wide", unchecked=None, limits_basis="decided", **limits)
+    job = built.run()
+    found = rule_job.overview(built.jobs, job.job_id)
+    assert found.counts == before | {"proposed": 1} == job.report["counts"]
+
+
+def test_a_report_says_which_program_made_it(store, boxes):  # noqa: F811
+    built = Built(store, boxes)
+    job = built.run()
+    by = job.report["checked_by"]
+    assert by == rule_job.checker() and by["ves"] and by["code"].startswith("sha256:")
+    server = create_server(built.service.root)
+
+    def read():
+        _, found = asyncio.run(server.call_tool("get_rule_report", {"job_id": str(job.job_id)}))
+        return found.get("result", found)
+
+    assert read()["checked_by"] == by
+    with built.service._connect() as db:  # A check from before this was recorded.
+        db.execute(
+            "UPDATE jobs SET report=json_remove(report,'$.checked_by','$.counts.proposed') "
+            "WHERE id=?",
+            (str(job.job_id),),
+        )
+    assert read()["checked_by"] is None and read()["counts"]["proposed"] == 0

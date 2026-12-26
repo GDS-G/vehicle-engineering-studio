@@ -6,17 +6,21 @@ were at submission, and reads the report back. A rule that is not met never fail
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import sys
 import tempfile
 from collections import Counter
+from functools import lru_cache
+from importlib import metadata, resources
 from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
 
+from ves import __version__
 from ves.assembly import Contract
 from ves.buildrules.book import Book, Deviation
 from ves.buildrules.report import RuleReport, RuleResult
@@ -42,6 +46,25 @@ class BuildRulesParams(Contract):
     """A vehicle-build job of the same project that succeeded."""
 
     build_job_id: UUID
+
+
+@lru_cache(maxsize=1)
+def checker() -> dict[str, str | None]:
+    """What makes a check: two checks of one build by the same checker find the same.
+
+    code is the digest of ves.buildrules, because the version of VES stays the same for long. It is
+    null if the installed package has no source files.
+    """
+    files = [f for f in resources.files("ves.buildrules").iterdir() if f.name.endswith(".py")]
+    said = hashlib.sha256()
+    for file in sorted(files, key=lambda f: f.name):
+        said.update(f"{file.name}\n".encode() + file.read_bytes().replace(b"\r\n", b"\n"))
+    try:
+        kernel = metadata.version("build123d")
+    except metadata.PackageNotFoundError:
+        kernel = None
+    code = f"sha256:{said.hexdigest()}" if files else None
+    return {"ves": __version__, "code": code, "build123d": kernel}
 
 
 def freeze(params: BuildRulesParams, db, project_id: str) -> dict:
@@ -102,7 +125,8 @@ def check(context) -> dict:
         "build_job_id": str(context.params.build_job_id),
         "build_revision": given["revision"],
         "vehicle": report.vehicle,
-        "counts": report.counts(),
+        "counts": counts(report),
+        "checked_by": checker(),
         "unreadable": given["unreadable"][:100],
     }
 
@@ -213,6 +237,13 @@ def summary(result: RuleResult, measured: bool = False) -> RuleSummary:
     )
 
 
+def counts(report: RuleReport) -> dict[str, int]:
+    """Only rules that a person confirmed. What is still proposed is counted on its own."""
+    active = [r for r in report.results if not r.proposed]
+    found = report.model_copy(update={"results": active}).counts()
+    return found | {"proposed": len(report.results) - len(active)}
+
+
 def overview(jobs, job_id: UUID, measured: bool = False) -> BuildRulesReport:
     job, report = load(jobs, job_id)
     return BuildRulesReport(
@@ -222,7 +253,9 @@ def overview(jobs, job_id: UUID, measured: bool = False) -> BuildRulesReport:
         places=report.places,
         open_places=report.open_places,
         rules=[summary(result, measured) for result in report.results],
-        **job.report,
+        # A check from before proposed rules were counted on their own is counted again.
+        **{k: v for k, v in job.report.items() if k not in ("checked_by", "counts")},
+        counts=counts(report),
     )
 
 

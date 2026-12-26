@@ -323,6 +323,8 @@ def test_the_check_answers_over_every_route(vehicle, tmp_path):
         assert planned["complete"] and planned["assumptions"][0]["part"] == "body"
         old = client.get(url, params={"revision": 1}).json()
         assert not old["buildable"] and old["missing"][0]["field"] == "wheelbase_mm"
+        old = client.get(url, params={"revision": 1, "plan": True}).json()
+        assert not old["buildable"] and not old["complete"]
         assert client.get(url, params={"revision": 9}).status_code == 404
     assert vehicle.jobs.list(vehicle.id) == []
 
@@ -337,6 +339,7 @@ def test_an_unsuitable_folder_is_named_by_the_check(vehicle, tmp_path):
 def test_an_empty_project_needs_a_specification(vehicle):
     found = vehicle_check(vehicle.service, vehicle.id)
     assert (found.buildable, found.missing[0].code) == (False, "no_specification")
+    assert not found.complete  # Nothing could be planned yet.
 
 
 def test_the_command_line_check(tmp_path):
